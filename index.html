@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Werwolf: Ultimate Edition</title>
+    <style>
+        :root { --red: #e74c3c; --dark: #121212; --card: #2c2c2c; --text: #f0f0f0; --gold: #f1c40f; }
+        body { font-family: 'Segoe UI', sans-serif; background-color: var(--dark); color: var(--text); margin: 0; padding: 10px; }
+        .container { width: 100%; max-width: 500px; margin: auto; }
+        .view { display: none; background: var(--card); padding: 20px; border-radius: 15px; box-shadow: 0 4px 20px rgba(0,0,0,0.6); }
+        .active { display: block; }
+        h1 { color: var(--red); text-align: center; text-transform: uppercase; }
+        textarea { width: 100%; padding: 12px; background: #333; color: white; border: 1px solid #555; border-radius: 8px; box-sizing: border-box; }
+        button { width: 100%; padding: 15px; margin-top: 15px; border-radius: 8px; border: none; background: var(--red); color: white; font-size: 1.1em; font-weight: bold; cursor: pointer; }
+        
+        /* Register & Status */
+        .register { margin-top: 20px; background: #1a1a1a; padding: 15px; border-radius: 10px; }
+        .player-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #333; }
+        .player-name.dead { text-decoration: line-through; color: #666; }
+        .status-btn { padding: 6px 12px; border-radius: 4px; border: none; cursor: pointer; }
+        .status-btn.alive { background: #27ae60; color: white; }
+        .status-btn.dead { background: #555; color: #ccc; }
+        
+        /* Phasen-Guide */
+        .guide-box { background: #222; border-left: 4px solid var(--red); padding: 12px; margin: 15px 0; }
+        .win-screen { text-align: center; background: var(--gold); color: black; padding: 30px; border-radius: 15px; margin-top: 20px; display: none; }
+        .win-screen h2 { margin-top: 0; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Werwolf Ultimate 🐺</h1>
+
+    <div id="win-screen" class="win-screen">
+        <h2 id="win-text">Sieg!</h2>
+        <p id="win-desc"></p>
+        <button onclick="location.reload()" style="background:black">Neues Spiel</button>
+    </div>
+
+    <div id="view-setup" class="view active">
+        <p>Namen der Spieler (einer pro Zeile):</p>
+        <textarea id="playerList" rows="8" placeholder="Alex&#10;Berti..."></textarea>
+        <button onclick="initGame()">Spiel starten</button>
+    </div>
+
+    <div id="view-distribute" class="view">
+        <h2 id="distribute-name"></h2>
+        <div style="height:100px; border:2px dashed var(--red); display:flex; align-items:center; justify-content:center; cursor:pointer;" onclick="revealRole()">
+            <span id="cardText">TAP ZUM AUFDECKEN</span>
+        </div>
+        <button id="btn-next" onclick="nextPlayer()" style="display:none">Nächster Spieler</button>
+    </div>
+
+    <div id="view-game" class="view">
+        <div id="phase-info">
+            <div id="night-badge" style="background:var(--red); display:inline-block; padding:3px 10px; border-radius:10px; font-size:0.8em;">Nacht 1</div>
+            <h2 id="current-actor" style="margin:10px 0">Rolle</h2>
+            <div class="guide-box" id="current-instruction"></div>
+        </div>
+        
+        <button id="btn-advance" onclick="advance()">Weiter</button>
+
+        <div class="register">
+            <h4 style="margin-top:0">Dorf-Register</h4>
+            <div id="playerListItems"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let players = [];
+    let nightNum = 1;
+    let phaseIdx = 0;
+    let isDay = false;
+    let currentIdx = 0;
+
+    const roleConfigs = [
+        { id: 'amor', name: "Amor 💘", night: "first", guide: "Wähle zwei Spieler als Liebespaar. Klopfe ihnen auf die Schulter." },
+        { id: 'loves', name: "Verliebte 👩‍❤️‍👨", night: "first", guide: "Das Paar erwacht und erkennt sich. Check: Ist einer Wolf und einer Dorf? Dann müssen sie als einzige Überlebende gewinnen!" },
+        { id: 'seer', name: "Seherin 🔮", night: "every", guide: "Sie darf eine Rolle prüfen. Zeige ihr stumm die Identität eines Spielers." },
+        { id: 'wolves', name: "Werwölfe 🐺", night: "every", guide: "Wählen gemeinsam ein Opfer. (Mind. ein Wolf muss leben)." },
+        { id: 'witch', name: "Hexe 🧪", night: "every", guide: "Darf heilen oder vergiften. Zeige ihr das Wolfsopfer." }
+    ];
+
+    function initGame() {
+        let names = document.getElementById('playerList').value.trim().split('\n').filter(n => n.length > 0);
+        if(names.length < 5) return alert("Zu wenig Spieler!");
+
+        let roles = ["Seherin 🔮", "Amor 💘", "Hexe 🧪", "Jäger 🏹"];
+        let wCount = names.length >= 12 ? 3 : 2;
+        for(let i=0; i<wCount; i++) roles.push("Werwolf 🐺");
+        while(roles.length < names.length) roles.push("Dorfbewohner 🧑‍🌾");
+        
+        shuffle(roles);
+        players = names.map((n, i) => ({ name: n, role: roles[i], alive: true }));
+        
+        showView('view-distribute');
+        updateDistribute();
+    }
+
+    function updateDistribute() {
+        document.getElementById('distribute-name').innerText = players[currentIdx].name;
+        document.getElementById('cardText').innerText = "TAP ZUM AUFDECKEN";
+        document.getElementById('btn-next').style.display = "none";
+    }
+
+    function revealRole() {
+        document.getElementById('cardText').innerHTML = `<strong>${players[currentIdx].role}</strong>`;
+        document.getElementById('btn-next').style.display = "block";
+    }
+
+    function nextPlayer() {
+        currentIdx++;
+        if(currentIdx < players.length) updateDistribute();
+        else startNight();
+    }
+
+    function startNight() {
+        isDay = false;
+        phaseIdx = -1;
+        showView('view-game');
+        document.getElementById('night-badge').innerText = "Nacht " + nightNum;
+        advance();
+    }
+
+    function advance() {
+        if(isDay) {
+            startNight();
+            return;
+        }
+
+        phaseIdx++;
+        let availablePhases = roleConfigs.filter(p => nightNum === 1 || p.night === "every");
+        
+        // Finde die nächste Phase, deren Rolle noch lebt
+        while(phaseIdx < availablePhases.length) {
+            let p = availablePhases[phaseIdx];
+            // Prüfe ob jemand mit dieser Rolle noch lebt (für Werwölfe prüfen wir die ganze Gruppe)
+            let actorsAlive = players.filter(pl => pl.role.includes(p.name.split(' ')[0]) && pl.alive);
+            
+            // Sonderfall: Werwölfe brauchen mind. einen lebenden Wolf
+            if(p.id === 'wolves') actorsAlive = players.filter(pl => pl.role.includes("Werwolf") && pl.alive);
+            // Sonderfall: Verliebte und Amor nur Nacht 1 (schon durch Filter)
+            
+            if(actorsAlive.length > 0 || p.id === 'loves') {
+                updatePhaseUI(p);
+                renderRegister();
+                return;
+            }
+            phaseIdx++;
+        }
+        
+        startDay();
+    }
+
+    function updatePhaseUI(p) {
+        document.getElementById('current-actor').innerText = p.name;
+        document.getElementById('current-instruction').innerText = p.guide;
+        document.getElementById('btn-advance').innerText = "Nächster Schritt";
+    }
+
+    function startDay() {
+        isDay = true;
+        document.getElementById('current-actor').innerText = "🌞 Es ist Tag";
+        document.getElementById('current-instruction').innerText = "Verkünde die Toten. Das Dorf diskutiert und stimmt ab.";
+        document.getElementById('btn-advance').innerText = "Nächste Nacht einläuten";
+        nightNum++;
+        renderRegister();
+    }
+
+    function toggleLife(i) {
+        players[i].alive = !players[i].alive;
+        renderRegister();
+        checkWinConditions();
+    }
+
+    function checkWinConditions() {
+        let aliveWolves = players.filter(p => p.role.includes("Werwolf") && p.alive).length;
+        let aliveDorf = players.filter(p => !p.role.includes("Werwolf") && p.alive).length;
+
+        if(aliveWolves === 0) {
+            triggerWin("Das Dorf gewinnt!", "Alle Werwölfe wurden vernichtet.");
+        } else if(aliveWolves >= aliveDorf) {
+            triggerWin("Die Werwölfe gewinnen!", "Sie haben die Übermacht im Dorf übernommen.");
+        }
+    }
+
+    function triggerWin(title, desc) {
+        document.getElementById('win-screen').style.display = "block";
+        document.getElementById('win-text').innerText = title;
+        document.getElementById('win-desc').innerText = desc;
+        document.querySelectorAll('.view').forEach(v => v.style.display = 'none');
+    }
+
+    function renderRegister() {
+        const list = document.getElementById('playerListItems');
+        list.innerHTML = "";
+        players.forEach((p, i) => {
+            list.innerHTML += `
+                <div class="player-row">
+                    <span class="player-name ${p.alive ? '' : 'dead'}">${p.name} (${p.role})</span>
+                    <button class="status-btn ${p.alive ? 'alive' : 'dead'}" onclick="toggleLife(${i})">
+                        ${p.alive ? 'Lebt' : 'Tot'}
+                    </button>
+                </div>`;
+        });
+    }
+
+    function showView(id) {
+        document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+    }
+
+    function shuffle(a) {
+        for (let i = a.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [a[i], a[j]] = [a[j], a[i]];
+        }
+    }
+</script>
+</body>
+</html>
